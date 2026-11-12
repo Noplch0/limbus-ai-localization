@@ -21,9 +21,9 @@
 
 ## 项目布局
 
-- `limbus_loc.py` — 全部逻辑(单文件,约 1400 行)
-- `glossary.json` — 用户术语表;`_invalidate_if_contains` 列出的废弃错译会触发缓存剔除
-- `translatable_keys.json` — 可翻译字段白名单(44 个;`model`/`id` 永不翻译)
+- `limbus_loc.py` — 全部逻辑(单文件,约 1740 行)
+- `glossary.json` — 用户术语表(118 条);`_invalidate_if_contains` 列出的废弃错译会触发缓存剔除
+- `translatable_keys.json` — 可翻译字段白名单(47 个;`model`/`id` 永不翻译)
 - `config.json` — 运行配置,**含明文 API key**(缺失时由 config.example.json 自动生成)
 - `cache/translations.json` — 字符串级翻译缓存;`cache/glossary_official.json` — 从零协包自动抽取的译名表
 - `untranslated/` — 语料副本;`logs/` — 各类报告;`dist/` — 分发包输出
@@ -37,7 +37,10 @@
    自动降级为全量翻译,`locate_game_dirs(..., require_zh=False)` 返回 zh=None)
 2. **零协译文永远优先于 AI 译文** — 落后文件条目级叠加(零协旧译保留,AI 只补缺);
    零协补齐后整体回填替换 AI 版
-3. **`model`/`id` 是资源标识符,禁止翻译** — 仅白名单字段且值含韩文才送翻
+3. **`model`/`id` 是资源标识符,禁止翻译** — 仅白名单字段且值含韩文才送翻。
+   白名单新增字段前**先对照官方包**:官方在 `LLC_zh-CN` 里翻译了它才能进白名单。
+   实测案例:`relatedChapterText` 官方译作"第2次 瓦尔普吉斯之夜",是可翻文本;
+   `ScenarioModelCodes-AutoCreated.json` 的 `id` 官方仍保留韩文(资源名),不能翻
 4. 缓存键 = sha1(字段名 + 原文 + 命中的用户术语);改 glossary.json 相关条目自动失效,
    无需 `--force` 全量重翻
 5. 译文必须过校验:标签/占位符/换行数与原文一致、无残留韩文;失败自动重试,仍败回退原文
@@ -57,15 +60,33 @@
 新章节的全新专名首发时模型自由选词,可能同词异译(前例:뿌이 一词 7 种译法)。
 `run` 完成后:
 
-1. 抽查新文件译名一致性:name/displayName 等显示名与对话正文是否同词、跨文件
-   是否漂移;可派 AI 子代理分领域巡检(韩文源在 `untranslated/`,译文在游戏 `ai/`,
-   逐条对比;战斗术语 / 新模式专名 / 剧情台词三条线)
-2. 漂移的专名补进 `glossary.json` → 含该词的缓存自动失效重翻,无需 `--force`;
-   系统性用词问题(如"层数 vs 次数"这类句式级问题)写进 build_system_prompt 规则
-3. 甄别责任:ai/ 中与零协官方文本一致的"错译"(呼吸法/挑衅值/错愕 等)是官方
+1. **结构校验(必做)**:对齐 `untranslated/` 与 `ai/` 的每个字段,断言
+   残留韩文 0、空译文 0、`id`/`model` 未被改动、产物文件不缺失。脚本能独立写出,
+   但它是翻译运行的产物,校验另走一遍才有意义
+2. **漂移检测**:把同文件/跨文件同韩文原文的多译法列出来,忽略标点空白差异,
+   逐条标注**该译文是官方还是 AI 产出**(与官方 `LLC_zh-CN` 同 id 字段比对;
+   官方包不存在该文件即全部是 AI)。**官方内部的不一致(呼吸法/血囊/忧郁/仇怨
+   等)按官方优先原则保留,不修**;只有含 AI 产出的才需要处理
+3. **同批台词歧义**:`BattleSpeechBubbleDlg.json` 与 `BattleSpeechBubbleDlg-walpu10.json`
+   等文件里相同角色/相同触发条件的短台词,若上一轮译法不同,要判断是同一句的漂移
+   (需统一)还是**故意区分的不同内容**(不改)。这两种在 `src == dst` 层看是相同的
+4. 漂移的专名补进 `glossary.json` → 含该词的缓存自动失效重翻,无需 `--force`;
+   系统性用词问题(如"层数 vs 次数"、**序号格式**)写进 `build_system_prompt` 规则
+5. 甄别责任:ai/ 中与零协官方文本一致的"错译"(呼吸法/挑衅值/错愕 等)是官方
    优先原则下的保留项,不是本工具产出(缓存中该词为 0 即干净),**不要去修**
-4. 校验器只拦硬错误(占位符/标签/韩文残留);提示词规则 6~9 是软约束,靠抽查兜底;
-   新增失效词前先确认官方包是否本来就那么译(前例:E.G.O觉醒=官方对 각성 的合法译法)
+6. 校验器只拦硬错误(占位符/标签/韩文残留);提示词规则 6~11 是软约束,靠抽查兜底;
+   新增失效词前先确认官方包是否本来就那么译(前例:E.G.O觉醒=官方对 각성 的合法译法,
+   把 `E.G.O 발동` 固定到术语表即可防 AI 另写"E.G.O发动")
+
+### 已实证的漂移案例(2026-11-12 第10次瓦尔普吉斯之夜)
+
+| 原文 | AI 曾写 | 统一为 |
+|---|---|---|
+| 파멜라 / 파멜리 | 帕梅拉 / 帕梅利 混用 | 帕梅拉 / 帕梅莉(是**两个不同敌人**,id 1584/1585) |
+| 쐐기 사무소 | 楔事务所 | 楔子事务所 |
+| 표시용 | 显示用 | 标记用(官方用词) |
+| E.G.O 발동 | E.G.O发动 | E.G.O觉醒(官方 174 处全用此写法) |
+| 제10회 발푸르기스의 밤 | 第十届 / 第10届 | 第10次 瓦尔普吉斯之夜(官方序号格式=阿拉伯数字+原单位) |
 
 ## 代码风格
 
@@ -87,3 +108,32 @@
 - `config.json` 含明文密钥,已在 .gitignore;任何输出只显示密钥首尾片段
 - 远程仓库:git@github.com:Noplch0/limbus-ai-localization.git(分支 main);
   面向玩家的分发渠道是 GitHub Release(附 dist zip),不是仓库本身
+
+## 发布 Release(2026-11-12 流程实录)
+
+1. `python limbus_loc.py pack` 生成 `dist/LimbusCompany_AI_CN_YYYYMMDD.zip`;
+2. **校验 zip**:解开 zip 后与游戏 `ai/` 逐字节比对(60/60 一致才算通过);
+   扫一遍包内非 `id`/`model` 字段是否还有韩文;确认没有 `config.json`、`cache/`、
+   `logs/`、`untranslated/`、脚本本身;
+3. `git add` 本次源码改动并 commit(先 `py_compile` 验证);
+4. `git push origin main`;
+5. `gh release create YYYYMMDD dist/LimbusCompany_AI_CN_YYYYMMDD.zip
+   --title YYYYMMDD --notes-file <说明.md>`(说明正文结构照抄上一版:
+   对应最新更新 / 本版内容 / 安装三步 / 还原 / 免责声明);
+6. 核验 `gh release view YYYYMMDD --json tagName,name,assets`:确认 size、
+   digest 与本地 zip 的 SHA256 一致、Latest 已置顶;
+7. 删说明临时文件。
+
+发布正文要与包内容一致:不要在正文里写包内不存在的内容(如未实装的人格、
+错误的译名),否则要重新打包 + 重发。
+
+## 清理项目时的判据
+
+- `cache/`、`untranslated/`、`config.json`、`dist/*.zip`、`logs/` 最新报告:
+  运行必需,**不删**;
+- `__pycache__/`、`.tmp/`、`verify_*.py`、`drift_*.py` 等临时校验脚本:删(会被
+  py_compile 重建,或用完即丢);
+- `.zcode/`、`.zcodeignore`:已废弃(曾由 ZCode 生成,内容已合并进 AGENTS.md),
+  顶层已清干净,不要重新引入;
+- 清理工具一律走宿主 `mavis-trash`(回收站可恢复),**不要** `Remove-Item` 或
+  `[System.IO.File]::Delete()` — 会被安全策略拦截。
