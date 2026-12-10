@@ -702,8 +702,13 @@ def build_system_prompt(glossary: dict) -> str:
         "5. 仅翻译韩语;原文中已有的英文、数字、符号保持原样。"
         "所有韩文都必须译成中文,输出中禁止残留任何韩文字符,"
         "也禁止原样照抄原文或返回空译文。",
-        "6. Buff(增益/减益)等效果的叠加数量一律译为「层数/层」(如\"叠加 2 层\"),"
-        "禁止译作「次数/次」,与官方简中文案的表述一致。",
+        "6. 战斗数值必须按官方简中固定译法,两者严禁混用:"
+        "① 状态效果(烧伤/流血/震颤/破裂/沉沦/充能/呼吸法等)自身的两个数值:"
+        "위력 一律译「强度」、횟수 一律译「层数」,如 \"[Vibration] 횟수 2 증가\" 译作 "
+        "\"[Vibration] 层数增加2\",\"진동 위력\" 译作 \"震颤 强度\";"
+        "② 技能本体的威力一律用「威力」:최종 위력 译「最终威力」、코인 위력 译「硬币威力」、"
+        "합 위력 译「拼点威力」、스킬 위력 译「技能威力」,禁止写成「强度」;"
+        "③ 只有行为次数(추출/교환/사용/재사용 횟수 等)才译「次数」。",
         "7. 韩文的词间空格不要带进中文(如\"침잠 强度\"应译\"沉沦强度\");"
         "禁止照搬韩语语序,效果获得类句子按中文语序重组,"
         "如\"[X] 3 얻음\"应译\"获得3层[X]\",不得译\"[X] 3 获得\"。",
@@ -818,12 +823,16 @@ def tags_preserved(src: str, dst: str) -> bool:
             continue
         if tag not in dst:
             return False
-    for tag in BRACKET_TAG_RE.findall(src):
-        # 纯英文方括号标签(如 [OnSucceedAttackHead])必须原样保留;
-        # 含韩文的(如 [로쟈])允许翻译内部,只要求括号数量守恒(见下)
-        if not HANGUL_RE.search(tag) and tag not in dst:
+    src_bracket_tags = BRACKET_TAG_RE.findall(src)
+    dst_bracket_tags = BRACKET_TAG_RE.findall(dst)
+    # 纯 ASCII 方括号标签(如 [Burst]/[AttackUp])是资源标签，必须原样保留且数量一致；
+    # 含中文、日文、韩文等非 ASCII 内容的方括号是译文注解，允许翻译或省略。
+    for tag in set(src_bracket_tags):
+        if tag[1:-1].isascii() and src_bracket_tags.count(tag) != dst_bracket_tags.count(tag):
             return False
-    if src.count("[") != dst.count("[") or src.count("]") != dst.count("]"):
+    if sum(tag[1:-1].isascii() for tag in src_bracket_tags) != sum(
+        tag[1:-1].isascii() for tag in dst_bracket_tags
+    ):
         return False
     for ph in PLACEHOLDER_RE.findall(src):
         if ph not in dst:

@@ -47,6 +47,8 @@
     "openConditionNumber",
     "relatedChapterText",
     "rawDesc",
-    "chaptertitle"
+    "chaptertitle",
+    "skinItemDesc",
+    "skinItemTitle"
   ]
 }
